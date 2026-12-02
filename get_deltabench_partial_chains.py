@@ -108,13 +108,13 @@ with open("clean_deltabench_samples.jsonl", "w+") as f:
             break
         sample = cast(Dict[str, Any], item)
         subject = sample["task_l1"]
-        if subject == "math":  # and len(scored_math_samples) >= 400:
+        if subject == "math" and len(scored_math_samples) >= 400:
             continue
         elif subject == "code" and len(scored_code_samples) >= 400:
             continue
-        elif subject == "general":  # and len(scored_gen_samples) >= 400:
+        elif subject == "general" and len(scored_gen_samples) >= 400:
             continue
-        elif subject == "Physics&Chemistry&Biology":  # and len(scored_physchem_samples) >= 400:
+        elif subject == "Physics&Chemistry&Biology" and len(scored_physchem_samples) >= 400:
             continue
         i+=1
         print(f"sample: {sample}")
