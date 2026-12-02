@@ -12,6 +12,7 @@ from typing import List, Dict, Any, cast
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 from random import randint
+from argparse import ArgumentParser
 
 def print_samples(filepath:str, samples:List[Dict[str,Any]])->None:
     with open(filepath,"w+") as f:
@@ -54,14 +55,14 @@ def plot_stacked_bar_chart(scores, labels, categories,subject):
     plt.xticks(x, [str(c) for c in categories])
     plt.savefig(f"contribution_threshold_study_deltabench_{subject}.png")
 
+parser = ArgumentParser()
+parser.add_argument("--subject", type=str, choices=["math", "science", "code", "general"])
+parser.add_argument("--label", type=str, choices=["correct","incorrect"])
+args = parser.parse_args()
+
 deltabench_path = "../.cache/huggingface/hub/datasets--OpenStellarTeam--DeltaBench/snapshots/894d233e5beb06b312b29761cc10e10ca5d2588a/"
 
 dataset = load_dataset(deltabench_path)["train"]
-
-scored_math_samples = []
-scored_code_samples = []
-scored_physchem_samples = []
-scored_gen_samples = []
 
 
 generate_prm_data_object = generate_prm_data(MyArgs({
@@ -94,6 +95,7 @@ math_scores = []
 code_scores = []
 physchem_scores = []
 gen_scores = []
+scores = []
 
 math_labels = []
 code_labels = []
@@ -105,13 +107,13 @@ with open("clean_deltabench_samples.jsonl", "w+") as f:
     for item in tqdm(dataset):
         sample = cast(Dict[str, Any], item)
         subject = sample["task_l1"]
-        if subject == "math" and len(scored_math_samples) >= 400:
+        if subject == "math" and (len(scores) >= 400 or args.subject != "math"):
             continue
-        elif subject == "code" and len(scored_code_samples) >= 400:
+        elif subject == "code" and (len(scores) >= 400 or args.subject != "code"):
             continue
-        elif subject == "general" and len(scored_gen_samples) >= 400:
+        elif subject == "general" and (len(scores) >= 400 or args.subject != "general"):
             continue
-        elif subject == "Physics&Chemistry&Biology" and len(scored_physchem_samples) >= 400:
+        elif subject == "Physics&Chemistry&Biology" and (len(scores) >= 400 or args.subject != "science"):
             continue
         print(f"sample: {sample}")
         gold_answer = sample["answer"] if sample["answer"] else sample["solution"]
@@ -126,7 +128,7 @@ with open("clean_deltabench_samples.jsonl", "w+") as f:
         if error_step_raw:
             error_step = int(error_step_raw.group(1))-1
         else:
-            print(f"Did not find an error step in {sample["sections_labeled_info"]}.")
+            print(f"Did not find an error step in {sample['sections_labeled_info']}.")
             continue
 
         clean_sample["steps"] = steps_list
@@ -141,27 +143,25 @@ with open("clean_deltabench_samples.jsonl", "w+") as f:
         else:
             ds = "deltabench"
 
-        sample_num_n = 4
+        sample_num_n = 16
         # When creating the ag_step for the question, only the question is given, no current step.
         first_step = ag_step(question=clean_sample["question"], ans=gold_answer, dataset=ds, previous_steps="")
 
-        # Now we sample the index of our incorrect step, create the corresponding node, and get its perplexity score
-        if error_step < len(steps_list)-1:
-            incorrect_step_index = randint(error_step, len(steps_list)-1)
-        elif error_step == len(steps_list)-1:
-            incorrect_step_index = error_step
+        if args.label == "incorrect":
+            # Now we sample the index of our incorrect step, create the corresponding node, and get its perplexity score
+            if error_step < len(steps_list)-1:
+                step_index = randint(error_step, len(steps_list)-1)
+            elif error_step == len(steps_list)-1:
+                step_index = error_step
+            else:
+                raise Exception(f"The error_step {error_step} is higher than the last step {len(steps_list)-1}.")
         else:
-            raise Exception(f"The error_step {error_step} is higher than the last step {len(steps_list)-1}.")
-        incorrect_step = ag_step(question=clean_sample["question"], ans=gold_answer, dataset=ds, previous_steps="\n\n".join(steps_list[:incorrect_step_index]), cur_step = steps_list[incorrect_step_index])
-        _, incorrect_step_perplexity_list, _, _ = generate_prm_data_object.verify_step(incorrect_step, llm_list, tokenizer_list, sample_num_n, "", "")
-        incorrect_step_mc_ppl = sum(incorrect_step_perplexity_list)
+            step_index = randint(0, error_step)
 
-        # and the index of our correct step
-        correct_step_index = randint(0, error_step)
-        correct_step = ag_step(question=clean_sample["question"], ans=gold_answer, dataset=ds, previous_steps="\n\n".join(steps_list[:correct_step_index]), cur_step = steps_list[correct_step_index])
-        _, correct_step_perplexity_list, _, _ = generate_prm_data_object.verify_step(correct_step, llm_list, tokenizer_list, sample_num_n, "", "")
-        correct_step_mc_ppl = sum(correct_step_perplexity_list) 
-
+        step = ag_step(question=clean_sample["question"], ans=gold_answer, dataset=ds, previous_steps="\n\n".join(steps_list[:step_index]), cur_step = steps_list[step_index])
+        _, step_perplexity_list, _, _ = generate_prm_data_object.verify_step(step, llm_list, tokenizer_list, sample_num_n, "", "")
+        step_mc_ppl = sum(step_perplexity_list)
+       
         # We get the perplexity score of the question
         _, perplexity_list, _, _ = generate_prm_data_object.verify_step(first_step, llm_list, tokenizer_list, sample_num_n, "", "")
 
@@ -170,57 +170,23 @@ with open("clean_deltabench_samples.jsonl", "w+") as f:
         # We get the contribution of each step
 
         if question_mc_ppl > 0:
-            contribution_incorrect_step = incorrect_step_mc_ppl/question_mc_ppl
-            contribution_correct_step = correct_step_mc_ppl/question_mc_ppl
+            contribution_step = step_mc_ppl/question_mc_ppl
         else:  #Unsure what else to do here.
-            contribution_incorrect_step = 0
-            contribution_correct_step = 0
+            contribution_step = 0
 
 
 
-        incorrect_sample = {"id":sample["id"], "subject": subject, "question": sample["question"], "gold_answer": sample["answer"], "previous_steps":"\n\n".join(steps_list[:incorrect_step_index]), "cur_step": steps_list[incorrect_step_index], "llm_dir_list": llm_dir_list, "step_index":incorrect_step_index, "contribution": contribution_incorrect_step}
-        correct_sample = {"id":sample["id"], "subject": subject, "question": sample["question"], "gold_answer": sample["answer"], "previous_steps":"\n\n".join(steps_list[:correct_step_index]), "cur_step": steps_list[correct_step_index], "llm_dir_list": llm_dir_list, "step_index":correct_step_index, "contribution": contribution_correct_step}
+        graded_sample = {"id":sample["id"], "subject": subject, "question": sample["question"], "gold_answer": gold_answer, "previous_steps":"\n\n".join(steps_list[:step_index]), "cur_step": steps_list[step_index], "llm_dir_list": llm_dir_list, "step_index":step_index, "contribution": contribution_step}
 
-        if subject == "math":
-            scored_math_samples.append(incorrect_sample)
-            math_scores.append(contribution_incorrect_step)
-            scored_math_samples.append(correct_sample)
-            math_scores.append(contribution_correct_step)
-            math_labels.append(0)
-            math_labels.append(1)
-        elif subject == "code":
-            scored_code_samples.append(incorrect_sample)
-            code_scores.append(contribution_incorrect_step)
-            scored_code_samples.append(correct_sample)
-            code_scores.append(contribution_correct_step)
-            code_labels.append(0)
-            code_labels.append(1)
-        elif subject == "general":
-            scored_gen_samples.append(incorrect_sample)
-            gen_scores.append(contribution_incorrect_step)
-            scored_gen_samples.append(correct_sample)
-            gen_scores.append(contribution_correct_step)
-            gen_labels.append(0)
-            gen_labels.append(1)
-        else:
-            scored_physchem_samples.append(incorrect_sample)
-            physchem_scores.append(contribution_incorrect_step)
-            scored_physchem_samples.append(correct_sample)
-            physchem_scores.append(contribution_correct_step)
-            physchem_labels.append(0)
-            physchem_labels.append(1)
+        scores.append(graded_sample)
 
-        #f.write(json.dumps(clean_sample)+ '\n')
 
-print_samples("deltabench_math_samples_with_contribution.jsonl", scored_math_samples)
-print_samples("deltabench_code_samples_with_contribution.jsonl", scored_code_samples)
-print_samples("deltabench_gen_samples_with_contribution.jsonl", scored_gen_samples)
-print_samples("deltabench_physchem_samples_with_contribution.jsonl", scored_physchem_samples)
+print_samples(f"deltabench_{args.subject}_{args.label}_samples_with_contribution.jsonl", scores)
 
 # Now we print the number of correct and incorrect labels for each value of contribution
 
 # First we round the scores to 1 decimal
-math_scores = [round(s, 1) for s in math_scores]
+"""math_scores = [round(s, 1) for s in math_scores]
 code_scores = [round(s, 1) for s in code_scores]
 physchem_scores = [round(s, 1) for s in physchem_scores]
 gen_scores = [round(s, 1) for s in gen_scores]
@@ -229,4 +195,4 @@ categories = [0.0,0.1,0.2,0.3,0.4,0.5,0.6,0.8, 0.9, 1.0]
 plot_stacked_bar_chart(math_scores, math_labels, categories, "math")
 plot_stacked_bar_chart(code_scores, code_labels, categories, "code")
 plot_stacked_bar_chart(gen_scores, gen_labels, categories, "general")
-plot_stacked_bar_chart(physchem_scores, physchem_labels, categories, "physchembio")
+plot_stacked_bar_chart(physchem_scores, physchem_labels, categories, "physchembio")"""
