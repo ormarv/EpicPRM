@@ -80,7 +80,7 @@ generate_prm_data_object = generate_prm_data(MyArgs({
 
 gpu_memory_utilization_list = [0.45,0.45]
 
-llm_dir_list=["../.cache/huggingface/hub/models--meta-llama--Llama-3.1-8B-Instruct/snapshots/0e9e39f249a16976918f6564b8830bc894c89659/","../.cache/huggingface/hub/models--Qwen--Qwen2.5-7B-Instruct/snapshots/a09a35458c702b33eeacc393d103063234e8bc28/"]
+llm_dir_list=["../.cache/huggingface/hub/models--deepseek-ai--DeepSeek-R1-Distill-Llama-70B/snapshots/b1c0b44b4369b597ad119a196caf79a9c40e141e/","../.cache/huggingface/hub/models--Qwen--QwQ-32B/snapshots/976055f8c83f394f35dbd3ab09a285a984907bd0/"]
 
 llm_list = [LLM(
             model = llm_dir_list[i],
