@@ -101,11 +101,8 @@ physchem_labels = []
 gen_labels = []
 
 tokenizer_list = [AutoTokenizer.from_pretrained(model) for model in llm_dir_list]
-i = 0
 with open("clean_deltabench_samples.jsonl", "w+") as f:
     for item in tqdm(dataset):
-        if i>= 20:
-            break
         sample = cast(Dict[str, Any], item)
         subject = sample["task_l1"]
         if subject == "math" and len(scored_math_samples) >= 400:
@@ -116,7 +113,6 @@ with open("clean_deltabench_samples.jsonl", "w+") as f:
             continue
         elif subject == "Physics&Chemistry&Biology" and len(scored_physchem_samples) >= 400:
             continue
-        i+=1
         print(f"sample: {sample}")
         gold_answer = sample["answer"] if sample["answer"] else sample["solution"]
         if not gold_answer:
